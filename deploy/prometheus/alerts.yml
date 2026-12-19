@@ -1,0 +1,27 @@
+groups:
+  - name: conductor
+    rules:
+      - alert: ConductorRunsFailing
+        expr: sum(rate(conductor_runs_finished_total{status="failed"}[15m])) / clamp_min(sum(rate(conductor_runs_finished_total[15m])), 1e-9) > 0.1
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "More than 10% of runs are failing"}
+      - alert: ConductorQueueBacklog
+        expr: max(conductor_runs{status="pending"}) > 100
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "Runnable runs are piling up: add workers"}
+      - alert: ConductorLeasesLost
+        expr: sum(rate(conductor_leases_lost_total[10m])) > 0.05
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "Workers keep losing leases (GC pauses, DB latency or lease TTL too short)"}
+      - alert: ConductorLLMSpendHigh
+        expr: sum(increase(conductor_llm_cost_usd_total[1h])) > 50
+        labels: {severity: info}
+        annotations: {summary: "LLM spend above $50 in the last hour"}
+      - alert: ConductorApprovalsWaiting
+        expr: max(conductor_runs{status="waiting"}) > 50
+        for: 1h
+        labels: {severity: info}
+        annotations: {summary: "Many runs are waiting on humans or timers"}

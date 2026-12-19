@@ -1,0 +1,17 @@
+# Quick check of the research workflow (approval auto-granted). With real Claude, the judge grades content.
+name: research-smoke
+workflow: research_report
+trials: 2
+budget: {max_cost_usd: 3.0}
+approvals:
+  - {kind: approval, decision: approve}
+tasks:
+  - id: durable-execution
+    input: {question: "How do durable execution engines make AI agents reliable?"}
+    expect:
+      output_contains: ["durable"]
+      judge: "The report explains 'replay' or recording of step results and mentions idempotency or crashes."
+  - id: prompt-caching
+    input: {question: "Why does prompt caching matter for agent loops?", require_approval: false}
+    expect:
+      output_contains: ["cach"]

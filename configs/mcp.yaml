@@ -1,0 +1,12 @@
+# MCP servers available to agents (CONDUCTOR_MCP_CONFIG=configs/mcp.yaml).
+# The research/analyst/team workflows look up a server named "kb"; without this file they use the
+# same knowledge base in-process.
+mcp_servers:
+  - name: kb
+    command: uv
+    args: [run, --no-sync, conductor, mcp, demo-server]
+    timeout: 60
+  # - name: github
+  #   url: https://example.com/mcp          # Streamable HTTP
+  #   allowed_tools: [search_issues, get_issue]
+  #   require_approval: [create_issue]

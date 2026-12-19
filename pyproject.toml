@@ -1,0 +1,109 @@
+[project]
+name = "conductor"
+version = "1.0.0"
+description = "Durable multi-agent orchestration: a graph agent runtime on an event-sourced execution engine, with MCP and A2A, human-in-the-loop, sandboxed code execution, budgets and agent evals."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.12,<3.14"
+authors = [{ name = "conductor contributors" }]
+dependencies = [
+    "anthropic>=2.20,<3",
+    "mcp>=2.3,<3",
+    "a2a-sdk>=1.4,<2",
+    "fastapi>=0.167",
+    "uvicorn[standard]>=0.56",
+    "sse-starlette>=3.7",
+    "pydantic>=2.14",
+    "pydantic-settings>=2.16",
+    "psycopg[binary]>=3.3",
+    "psycopg-pool>=3.3",
+    "aiosqlite>=0.22",
+    "httpx>=0.29",
+    "pyyaml>=6.0",
+    "orjson>=3.13",
+    "jsonschema>=4.26",
+    "prometheus-client>=0.26",
+    "typer>=0.29",
+    "rich>=15.0",
+    "opentelemetry-api>=1.46",
+    "opentelemetry-sdk>=1.46",
+    "opentelemetry-exporter-otlp-proto-http>=1.46",
+]
+
+[project.scripts]
+conductor = "conductor.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2",
+    "pytest-asyncio>=1.5",
+    "pytest-cov>=7.0",
+    "ruff>=0.17",
+    "mypy>=2.4",
+    "types-pyyaml>=6.0",
+    "pre-commit>=4.0",
+]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/conductor"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "C4", "RUF", "PT", "PERF", "N", "PL", "ASYNC", "S"]
+ignore = [
+    "E501", "PLR0913", "PLR0912", "PLR0915", "PLR2004", "PLR0911", "PLR0917", "PLC0415", "PLW2901", "PLW0603",
+    "PERF401", "RUF001", "RUF002", "RUF003", "S101", "S311", "S603", "S607", "S108",
+    "ASYNC109",  # explicit timeouts are part of the public API
+    "ASYNC110",  # polling loops wait on the store with a timeout
+    "ASYNC230",  # tiny local file reads in the sandbox are fine
+    "ASYNC240",
+    "N818",
+    "UP046",  # Generic[...] base keeps the public Graph[S] spelling explicit
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PLR", "PT011", "PT012", "PT017", "PT018", "N", "S", "B023", "RUF012", "ASYNC"]
+# SQL is assembled from fixed column names and placeholders only; values are always bound parameters
+"src/conductor/durable/store/sql.py" = ["S608"]
+"src/conductor/sandbox/harness.py" = ["SIM115", "PTH123"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["conductor", "tests"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/conductor"]
+ignore_missing_imports = true
+check_untyped_defs = true
+disallow_untyped_defs = true
+no_implicit_optional = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = "conductor.sandbox.harness"
+ignore_errors = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers -m 'not integration and not slow'"
+markers = [
+    "integration: needs PostgreSQL (CONDUCTOR_TEST_DATABASE_URL)",
+    "slow: spawns real worker processes",
+]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::UserWarning:a2a.*"]

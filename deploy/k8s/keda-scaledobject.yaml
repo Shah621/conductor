@@ -1,0 +1,26 @@
+# Scale workers on queue depth straight from PostgreSQL (needs KEDA).
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: conductor-worker
+spec:
+  scaleTargetRef: {name: conductor-worker}
+  minReplicaCount: 1
+  maxReplicaCount: 20
+  cooldownPeriod: 120
+  triggers:
+    - type: postgresql
+      metadata:
+        targetQueryValue: "8"   # runnable runs per worker (= worker concurrency)
+        query: >-
+          SELECT COUNT(*) FROM conductor_runs WHERE status = 'pending'
+          OR (status = 'waiting' AND wake_at <= now()) OR (status = 'running' AND lease_expires_at < now())
+      authenticationRef: {name: conductor-pg}
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: conductor-pg
+spec:
+  secretTargetRef:
+    - {parameter: connection, name: conductor-secrets, key: CONDUCTOR_DATABASE_URL}

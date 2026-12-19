@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>conductor</title>
+<style>
+  :root { --bg:#0f1117; --panel:#171a23; --line:#262b38; --text:#e6e8ee; --muted:#8a92a6; --accent:#6ea8fe;
+          --ok:#3fb950; --warn:#d29922; --bad:#f85149; --wait:#a371f7; }
+  * { box-sizing:border-box } body { margin:0; font:14px/1.45 system-ui,sans-serif; background:var(--bg); color:var(--text) }
+  header { display:flex; gap:12px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line) }
+  header h1 { font-size:16px; margin:0 } header input { margin-left:auto; width:280px }
+  main { display:grid; grid-template-columns: 380px 1fr; height: calc(100vh - 49px) }
+  aside { border-right:1px solid var(--line); overflow:auto; padding:12px }
+  section { overflow:auto; padding:12px 16px }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:16px 0 8px }
+  input, select, textarea, button { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit }
+  textarea { width:100%; min-height:110px; font-family:ui-monospace,monospace; font-size:12px }
+  button { cursor:pointer } button.primary { background:var(--accent); color:#06122b; border:none; font-weight:600 }
+  button.ok { border-color:var(--ok); color:var(--ok) } button.bad { border-color:var(--bad); color:var(--bad) }
+  .run { padding:8px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; cursor:pointer; background:var(--panel) }
+  .run:hover, .run.sel { border-color:var(--accent) }
+  .badge { font-size:11px; padding:1px 7px; border-radius:10px; border:1px solid currentColor }
+  .completed{color:var(--ok)} .failed{color:var(--bad)} .cancelled{color:var(--muted)} .running{color:var(--accent)}
+  .pending{color:var(--warn)} .waiting{color:var(--wait)}
+  .muted { color:var(--muted); font-size:12px } pre { white-space:pre-wrap; word-break:break-word; font-size:12px; margin:0 }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:10px }
+  .ev { display:grid; grid-template-columns: 46px 170px 1fr; gap:8px; padding:3px 0; border-bottom:1px dashed var(--line); font-size:12px }
+  .ev .t { color:var(--accent) } .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+  .kpi { display:flex; gap:16px; flex-wrap:wrap } .kpi div { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 10px }
+  .kpi b { display:block; font-size:16px }
+</style>
+</head>
+<body>
+<header>
+  <h1>conductor</h1><span class="muted">durable multi-agent orchestration</span>
+  <input id="key" placeholder="API key (stored in this browser)" type="password">
+</header>
+<main>
+  <aside>
+    <h2>Start a run</h2>
+    <div class="row"><select id="wf"></select><button class="primary" id="start">Start</button></div>
+    <p class="muted" id="wfdesc"></p>
+    <textarea id="input"></textarea>
+    <h2>Needs your decision</h2><div id="inbox" class="muted">nothing waiting</div>
+    <h2>Recent runs</h2><div id="runs"></div>
+  </aside>
+  <section id="detail"><p class="muted">Select a run.</p></section>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const keyEl = $("#key"); keyEl.value = localStorage.getItem("conductor_key") || "";
+keyEl.onchange = () => { localStorage.setItem("conductor_key", keyEl.value); refresh(); };
+const hdr = () => ({ "Content-Type": "application/json", ...(keyEl.value ? { Authorization: "Bearer " + keyEl.value } : {}) });
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: hdr() });
+  if (!r.ok) throw new Error(r.status + " " + (await r.text()));
+  return r.json();
+}
+const esc = (s) => String(s ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+let workflows = [], selected = null, source = null;
+
+async function loadWorkflows() {
+  workflows = await api("/v1/workflows");
+  $("#wf").innerHTML = workflows.map((w) => `<option>${esc(w.name)}</option>`).join("");
+  pick();
+}
+function pick() {
+  const w = workflows.find((x) => x.name === $("#wf").value); if (!w) return;
+  $("#wfdesc").textContent = w.description;
+  $("#input").value = JSON.stringify(w.examples[0] || {}, null, 2);
+}
+$("#wf").onchange = pick;
+$("#start").onclick = async () => {
+  try {
+    const run = await api("/v1/runs", { method: "POST", body: JSON.stringify({ workflow: $("#wf").value, input: JSON.parse($("#input").value) }) });
+    await refresh(); show(run.id);
+  } catch (e) { alert(e.message); }
+};
+
+async function refresh() {
+  try {
+    const { runs } = await api("/v1/runs?limit=30");
+    $("#runs").innerHTML = runs.map((r) => `<div class="run ${r.id === selected ? "sel" : ""}" onclick="show('${r.id}')">
+      <div class="row"><b>${esc(r.workflow)}</b><span class="badge ${r.status}">${r.status}</span></div>
+      <div class="muted">${r.id.slice(0, 22)}… · $${(r.usage.cost_usd || 0).toFixed(4)} · ${r.usage.llm_calls || 0} model calls</div></div>`).join("");
+    const inbox = await api("/v1/interrupts");
+    $("#inbox").innerHTML = inbox.length ? inbox.map((i) => `<div class="run" onclick="show('${i.run_id}')"><b>${esc(i.workflow)}</b>
+      <div class="muted">${i.interrupts.map((x) => esc(x.kind)).join(", ")}</div></div>`).join("") : "nothing waiting";
+  } catch (e) { $("#runs").innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+}
+
+async function resolve(runId, iid, value) {
+  await api(`/v1/runs/${runId}/interrupts/${iid}/resolve`, { method: "POST", body: JSON.stringify({ value }) });
+  setTimeout(() => show(runId), 300);
+}
+window.resolve = resolve;
+
+async function show(id) {
+  selected = id; if (source) source.close();
+  const r = await api(`/v1/runs/${id}`);
+  const interrupts = r.pending_interrupts.map((i) => `<div class="card"><b>${esc(i.kind)}</b> in <code>${esc(i.node)}</code>
+      <pre>${esc(JSON.stringify(i.value, null, 2))}</pre>
+      <div class="row" style="margin-top:8px">
+        <button class="ok" onclick='resolve("${id}","${i.interrupt_id}",{approved:true})'>Approve</button>
+        <input id="why-${i.interrupt_id}" placeholder="reason / feedback">
+        <button class="bad" onclick='resolve("${id}","${i.interrupt_id}",{approved:false, reason: document.getElementById("why-${i.interrupt_id}").value, feedback: document.getElementById("why-${i.interrupt_id}").value})'>Reject</button>
+      </div></div>`).join("");
+  $("#detail").innerHTML = `<div class="row"><h2 style="margin:0">${esc(r.workflow)}</h2><span class="badge ${r.status}">${r.status}</span>
+      <code class="muted">${r.id}</code>
+      ${["completed","failed","cancelled"].includes(r.status) ? "" : `<button class="bad" onclick="cancelRun('${id}')">Cancel</button>`}</div>
+    <div class="kpi" style="margin:10px 0">
+      <div>cost<b>$${(r.usage.cost_usd || 0).toFixed(4)}</b></div><div>model calls<b>${r.usage.llm_calls || 0}</b></div>
+      <div>tool calls<b>${r.usage.tool_calls || 0}</b></div><div>input tokens<b>${r.usage.input_tokens || 0}</b></div>
+      <div>cache read<b>${r.usage.cache_read_tokens || 0}</b></div><div>output tokens<b>${r.usage.output_tokens || 0}</b></div></div>
+    ${interrupts}
+    ${r.output ? `<h2>Output</h2><div class="card"><pre>${esc(typeof r.output === "string" ? r.output : JSON.stringify(r.output, null, 2))}</pre></div>` : ""}
+    ${r.error ? `<h2>Error</h2><div class="card"><pre>${esc(JSON.stringify(r.error, null, 2))}</pre></div>` : ""}
+    <h2>Event log</h2><div id="events"></div><pre id="live" class="muted"></pre>`;
+  const url = `/v1/runs/${id}/stream`;
+  // EventSource cannot send headers; with auth on, poll the JSON endpoint instead.
+  if (keyEl.value) { pollEvents(id); } else {
+    source = new EventSource(url);
+    source.onmessage = () => {};
+    const add = (type, data) => {
+      if (type === "llm.delta") { $("#live").textContent += JSON.parse(data).text; return; }
+      const e = JSON.parse(data); appendEvent(e);
+      if (["run.completed", "run.failed", "run.cancelled", "run.waiting"].includes(e.type)) setTimeout(() => { refresh(); }, 200);
+    };
+    ["run.created","step.started","activity.scheduled","activity.completed","activity.failed","task.completed","task.failed",
+     "task.interrupted","timer.started","signal.received","step.completed","state.updated","run.waiting","run.completed",
+     "run.failed","cancel.requested","run.cancelled","run.forked","llm.delta"].forEach((t) => source.addEventListener(t, (m) => add(t, m.data)));
+    source.addEventListener("end", () => source.close());
+  }
+}
+function summary(e) {
+  const d = e.data;
+  if (e.type === "activity.completed") return `${d.name} (${d.duration_ms ?? 0} ms)` + (d.usage && d.usage.cost_usd ? ` · $${d.usage.cost_usd.toFixed(5)}` : "");
+  if (e.type.startsWith("task.")) return `${d.task_id}` + (d.error ? ` · ${d.error.message}` : "");
+  if (e.type === "step.started") return `step ${d.step}: ${d.tasks.map((t) => t.node).join(", ")}`;
+  if (e.type === "step.completed") return `step ${d.step} → ${d.next_tasks.map((t) => t.node).join(", ") || "end"}`;
+  return JSON.stringify(d).slice(0, 160);
+}
+function appendEvent(e) {
+  const div = document.createElement("div"); div.className = "ev";
+  div.innerHTML = `<span class="muted">#${e.seq}</span><span class="t">${esc(e.type)}</span><span>${esc(summary(e))}</span>`;
+  $("#events").appendChild(div);
+}
+async function pollEvents(id) {
+  let after = 0;
+  while (selected === id) {
+    const evs = await api(`/v1/runs/${id}/events?after=${after}`);
+    evs.forEach((e) => { appendEvent(e); after = e.seq; });
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+}
+async function cancelRun(id) { await api(`/v1/runs/${id}/cancel`, { method: "POST", body: "{}" }); show(id); }
+window.show = show; window.cancelRun = cancelRun;
+loadWorkflows().then(refresh); setInterval(refresh, 4000);
+</script>
+</body>
+</html>

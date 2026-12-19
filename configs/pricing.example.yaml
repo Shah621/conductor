@@ -1,0 +1,3 @@
+# Override model prices (USD per million tokens) with CONDUCTOR_PRICING_FILE=configs/pricing.yaml
+claude-opus-5-5: {input: 4.0, output: 20.0, cache_read: 0.20}
+claude-sonnet-5-5: {input: 2.0, output: 10.0, cache_read: 0.10}

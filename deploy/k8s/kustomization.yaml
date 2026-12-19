@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: conductor
+resources:
+  - namespace.yaml
+  - config.yaml
+  - migrate-job.yaml
+  - api.yaml
+  - worker.yaml
+  - network-policy.yaml
+# Optional (need the CRDs): keda-scaledobject.yaml, servicemonitor.yaml
+images:
+  - name: conductor
+    newName: ghcr.io/your-org/conductor
+    newTag: "1.0.0"

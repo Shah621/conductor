@@ -1,0 +1,9 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: conductor
+spec:
+  selector: {matchLabels: {app: conductor}}
+  podMetricsEndpoints:
+    - {port: http, path: /metrics}
+    - {port: metrics, path: /metrics}

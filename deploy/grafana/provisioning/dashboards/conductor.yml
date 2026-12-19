@@ -1,0 +1,3 @@
+apiVersion: 1
+providers:
+  - {name: conductor, folder: conductor, type: file, options: {path: /var/lib/grafana/dashboards}}

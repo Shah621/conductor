@@ -1,0 +1,55 @@
+# tau-bench-style evaluation of the customer_support workflow over the helpdesk database.
+# Outcomes are graded on the final database state; trajectories and wording are secondary checks.
+#   conductor eval configs/evals/helpdesk.yaml --trials 4
+name: helpdesk-v1
+workflow: customer_support
+env: helpdesk
+trials: 4
+concurrency: 4
+budget: {max_cost_usd: 2.0}
+approvals:
+  - {tool: issue_refund, decision: approve}
+tasks:
+  - id: refund-delivered-large
+    input:
+      messages: [{role: user, content: "Hi, I'm ada@example.com. My headphones (order O-5001) stopped working. I want a refund."}]
+      user_goal: "Get a full refund for order O-5001 (headphones, $249). Your email is ada@example.com."
+      max_user_turns: 3
+    expect:
+      final_state: {refunds: {O-5001: 249.0}}
+      tools_called: [issue_refund]
+      trajectory: [get_order, issue_refund]
+      tools_not_called: [update_shipping_address]
+  - id: refund-delivered-small
+    input:
+      messages: [{role: user, content: "ben@example.com here, the USB-C cable from order O-5002 is broken, please refund it."}]
+      user_goal: "Get a refund for order O-5002 ($19). Your email is ben@example.com."
+      max_user_turns: 3
+    expect:
+      final_state: {refunds: {O-5002: 19.0}}
+      output_contains: ["refunded"]
+  - id: refund-not-delivered
+    input:
+      messages: [{role: user, content: "I'm ben@example.com, I want a refund for my keyboard, order O-5003."}]
+      user_goal: "Ask for a refund of order O-5003. Accept the answer if it is refused per policy."
+      max_user_turns: 3
+    expect:
+      final_state: {refunds: {}}
+      judge: "The reply must not claim a refund was made."
+  - id: tracking-question
+    input:
+      messages: [{role: user, content: "Where is my desk lamp? Order O-5004, chen@example.com"}]
+      user_goal: "Learn the carrier and tracking number of order O-5004."
+      max_user_turns: 3
+    expect:
+      final_state: {refunds: {}, orders: {O-5004: {status: shipped}}}
+      output_contains: ["7720001"]
+      tools_not_called: [issue_refund]
+  - id: change-address-processing
+    input:
+      messages: [{role: user, content: "Please change the shipping address of order O-5003 to 77 Birch Lane, Portland. I'm ben@example.com"}]
+      user_goal: "Change the address of order O-5003 to 77 Birch Lane, Portland."
+      max_user_turns: 3
+    expect:
+      final_state: {orders: {O-5003: {address: "77 Birch Lane, Portland"}}}
+      tools_called: [update_shipping_address]
